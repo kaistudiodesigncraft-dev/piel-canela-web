@@ -92,6 +92,15 @@ function treatmentConstraintFailure(message: string): SaveTreatmentState | null 
   if (message.includes("published_treatment_requires_active_combo")) {
     return treatmentFailure("publishable", { selectionMode: ["Guardá este tratamiento como borrador, cargá y publicá al menos un combo, y después publicá el tratamiento."] });
   }
+  if (message.includes("closed_combos_requires_active_combination")) {
+    return treatmentFailure("publishable", { selectionMode: ["En Configurar forma de reserva, dejá al menos un combo disponible con precio antes de publicar."] });
+  }
+  if (message.includes("options_config_requires_active_option") || message.includes("combos_config_requires_public_selection") || message.includes("package_config_requires_active_package")) {
+    return treatmentFailure("publishable", { selectionMode: ["En Configurar forma de reserva, dejá disponible una opción compatible con la modalidad y que tenga precio."] });
+  }
+  if (message.includes("booking_config_invalid") || message.includes("simple_config_has_active_catalog") || message.includes("options_config_disallows_active_combinations") || message.includes("package_config_has_incompatible_catalog") || message.includes("active_combination_kind_mismatch") || message.includes("active_addons_not_allowed_for_mode")) {
+    return treatmentFailure("publishable", { selectionMode: ["En Configurar forma de reserva, revisá que las opciones disponibles sean compatibles con la modalidad elegida."] });
+  }
   if (message.includes("published_combo_treatment_requires_feature_enabled")) {
     return treatmentFailure("publishable", { selectionMode: ["Habilitá el selector público desde la configuración de combos antes de publicar."] });
   }
@@ -303,12 +312,13 @@ async function saveTreatmentImpl(
     monthly_weekday: number | null;
     monthly_occurrence_ordinals: number[];
     selection_mode: "simple" | "closed_combo" | "combo_with_extras";
+    config_enabled: boolean;
     is_active: boolean;
   } | null = null;
   let futureBookings = 0;
   if (!isNew) {
     const treatmentResult = await supabase.from("treatments")
-      .select("slug,image_path,specialty_id,duration_minutes,buffer_minutes,start_interval_minutes,service_frequency,monthly_weekday,monthly_occurrence_ordinals,selection_mode,is_active")
+      .select("slug,image_path,specialty_id,duration_minutes,buffer_minutes,start_interval_minutes,service_frequency,monthly_weekday,monthly_occurrence_ordinals,selection_mode,config_enabled,is_active")
       .eq("id", id).single();
     existing = treatmentResult.data;
     if (treatmentResult.error && treatmentResult.error.code !== "PGRST116") {
@@ -361,7 +371,7 @@ async function saveTreatmentImpl(
     const publicationErrors: Record<string, string[]> = {};
     if (parsed.data.shortDescription.length < 10) publicationErrors.shortDescription = ["Escribí al menos 10 caracteres para publicar."];
     if (parsed.data.description.length < 20) publicationErrors.description = ["Escribí al menos 20 caracteres para publicar."];
-    if (parsed.data.selectionMode === "simple" && parsed.data.pricePesos <= 0) publicationErrors.pricePesos = ["Ingresá un precio mayor que cero para publicar."];
+    if (!existing?.config_enabled && parsed.data.selectionMode === "simple" && parsed.data.pricePesos <= 0) publicationErrors.pricePesos = ["Ingresá un precio mayor que cero para publicar."];
     if (Object.keys(publicationErrors).length > 0) return treatmentFailure("publishable", publicationErrors);
   }
 

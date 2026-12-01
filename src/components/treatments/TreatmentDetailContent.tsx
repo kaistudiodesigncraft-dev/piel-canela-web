@@ -17,6 +17,7 @@ interface TreatmentDetailContentProps {
   monthlySpecial?: MonthlySpecial;
   compact?: boolean;
   preview?: boolean;
+  allowConfiguredCalendar?: boolean;
   bookableComboIds?: readonly string[];
 }
 
@@ -26,6 +27,7 @@ export function TreatmentDetailContent({
   monthlySpecial,
   compact = false,
   preview = false,
+  allowConfiguredCalendar = false,
   bookableComboIds,
 }: TreatmentDetailContentProps) {
   const configured = treatment.configEnabled === true ? treatment.bookingConfig : undefined;
@@ -131,7 +133,7 @@ export function TreatmentDetailContent({
         </div>
       </div>
 
-      {configuredNeedsSelection ? <ConfigurableBookingSelector treatment={treatment} preview={preview} /> : null}
+      {configuredNeedsSelection ? <ConfigurableBookingSelector treatment={treatment} preview={preview && !allowConfiguredCalendar} /> : null}
       {!configured && treatment.selectionMode !== "simple" ? (
         treatment.zoneOrder || treatment.combos.length > 0 ? <TreatmentComboSelector treatment={treatment} preview={preview} bookableComboIds={bookableComboIds} /> : <section className="combo-selector combo-selector--empty"><h2>No hay combos disponibles para reservar</h2><p>En este momento no hay opciones publicadas disponibles. Podés volver al catálogo para elegir otro tratamiento.</p><Link className="button button--quiet" href="/tratamientos">Ver tratamientos</Link></section>
       ) : null}

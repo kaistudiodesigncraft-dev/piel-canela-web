@@ -19,6 +19,7 @@ const testFiles = [
   "booking_integrity.sql",
   "booking_status_transition_permissions.sql",
   "catalog_removal.sql",
+  "configured_treatment_publication.sql",
   "depilation_zone_orders.sql",
   "professional_deletion.sql",
   "professional_editor_atomic.sql",
