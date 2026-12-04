@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import { LiveAdminDashboard } from "@/components/admin/LiveAdminDashboard";
 import {
   ADMIN_AGENDA_PAGE_SIZE,
   adminAgendaPageRange,
   getAdminAgendaRange,
+  getManualBookingFocusId,
   parseAdminAgendaQuery,
 } from "@/lib/admin/agenda";
 import { requireAdmin } from "@/lib/admin/require-admin";
@@ -43,6 +45,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   const now = new Date();
   const nowIso = now.toISOString();
   const agendaQuery = parseAdminAgendaQuery(query, now);
+  const manualBookingFocusId = getManualBookingFocusId(query);
   const agendaRange = getAdminAgendaRange(agendaQuery);
   const { from, to } = adminAgendaPageRange(agendaQuery.page);
   const todayRange = getAdminAgendaRange({
@@ -55,7 +58,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   let searchedIds: string[] | null = null;
   let searchTotal: number | null = null;
   let searchError: { code: string } | null = null;
-  if (agendaQuery.search) {
+  if (agendaQuery.search && !manualBookingFocusId) {
     const result = await supabase.rpc("search_admin_booking_ids", {
       p_query: agendaQuery.search, p_starts_at: agendaRange.startsAt,
       p_ends_at: agendaRange.endsAt, p_status: agendaQuery.status,
@@ -79,7 +82,8 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     bookingsRequest = bookingsRequest.eq("status", agendaQuery.status);
   }
   bookingsRequest = bookingsRequest.order("starts_at", { ascending: agendaQuery.view !== "all" }).order("id");
-  if (searchedIds !== null) bookingsRequest = bookingsRequest.in("id", searchedIds);
+  if (manualBookingFocusId) bookingsRequest = bookingsRequest.eq("id", manualBookingFocusId);
+  else if (searchedIds !== null) bookingsRequest = bookingsRequest.in("id", searchedIds);
   else bookingsRequest = bookingsRequest.range(from, to);
 
   const [
@@ -247,6 +251,8 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       adminName={profile.full_name}
       canManageAccess={profile.role === "admin"}
       referenceTime={nowIso}
+      manualBookingAttemptId={randomUUID()}
+      manualBookingFocusId={manualBookingFocusId}
       specialties={specialtiesResult.data ?? []}
       rules={rulesResult.data ?? []}
       exceptions={exceptionsResult.data ?? []}

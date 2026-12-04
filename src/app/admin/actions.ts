@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { manualBookingAgendaHref } from "@/lib/admin/agenda";
 import {
   adminSubmittedDateTimeToIso,
   argentinaLocalDateTimeToIso,
@@ -69,6 +70,7 @@ const manualBookingAvailabilitySchema = z.object({
   professionalId: z.string().uuid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
+const manualBookingReceipt = z.tuple([z.object({ booking_id: z.string().uuid() })]);
 const availabilityExceptionSchema = z.object({
   specialtyId: z.string().uuid(),
   kind: z.enum(["open", "blocked"]),
@@ -245,7 +247,7 @@ export async function createManualBooking(formData: FormData) {
   });
   const startsAt = parsed.success ? adminSubmittedDateTimeToIso(parsed.data.startsAt) : null;
   if (!parsed.success || !startsAt) redirect("/admin?manualBookingError=invalid#asignar");
-  let error: { message: string } | null;
+  let result: { data: unknown; error: { message: string } | null };
   if (parsed.data.zoneOrder) {
     if (process.env.DEPILATION_ZONES_ENABLED !== "true"
       || parsed.data.monthlySpecialId || parsed.data.extraIds.length
@@ -258,7 +260,7 @@ export async function createManualBooking(formData: FormData) {
       const quote = await createZoneOrderQuote(
         parsed.data.treatmentId, parsed.data.comboId ?? null, parsed.data.zoneIds, secret,
       );
-      ({ error } = await supabase.rpc("create_admin_booking_for_zone_order", {
+      result = await supabase.rpc("create_admin_booking_for_zone_order", {
         payload: quote.payload,
         signature: quote.signature,
         requested_starts_at: startsAt,
@@ -270,12 +272,12 @@ export async function createManualBooking(formData: FormData) {
         customer_notes: parsed.data.customerNotes ?? "",
         internal_notes: parsed.data.internalNotes ?? "",
         requested_professional_id: parsed.data.professionalId ?? null,
-      }));
+      });
     } catch {
       redirect("/admin?manualBookingError=invalid#asignar");
     }
   } else {
-    ({ error } = await supabase.rpc("create_admin_booking_for_selection", {
+    result = await supabase.rpc("create_admin_booking_for_selection", {
       requested_treatment_id: parsed.data.treatmentId,
       requested_combo_id: parsed.data.comboId ?? null,
       requested_monthly_special_id: parsed.data.monthlySpecialId ?? null,
@@ -289,14 +291,32 @@ export async function createManualBooking(formData: FormData) {
       internal_notes: parsed.data.internalNotes ?? "",
       requested_extra_ids: parsed.data.extraIds,
       requested_professional_id: parsed.data.professionalId ?? null,
-    }));
+    });
   }
-  if (error) {
-    const reason = error.message.includes("slot_not_available") ? "conflict" : "save";
+  if (result.error) {
+    const reason = result.error.message.includes("slot_not_available") ? "conflict" : "save";
     redirect(`/admin?manualBookingError=${reason}#asignar`);
   }
+  const receipt = manualBookingReceipt.safeParse(result.data);
   revalidatePath("/admin");
-  redirect("/admin?manualBookingSaved=1#asignar");
+  if (!receipt.success) redirect(manualBookingAgendaHref(startsAt));
+
+  // An idempotent RPC can return an existing row. Verify it belongs to this request
+  // before claiming success, using the same authenticated read as the agenda.
+  const { data: booking, error: lookupError } = await supabase.from("bookings")
+    .select("id,starts_at,treatment_combo_id,professional_id,customer:customers(full_name,phone)")
+    .eq("id", receipt.data[0].booking_id)
+    .eq("idempotency_key", parsed.data.idempotencyKey)
+    .eq("treatment_id", parsed.data.treatmentId)
+    .eq("starts_at", startsAt)
+    .maybeSingle();
+  const customer = Array.isArray(booking?.customer) ? booking.customer[0] : booking?.customer;
+  if (lookupError || !booking || customer?.full_name !== parsed.data.fullName || customer.phone !== parsed.data.phone
+    || booking.treatment_combo_id !== (parsed.data.comboId ?? null)
+    || (parsed.data.professionalId && booking.professional_id !== parsed.data.professionalId)) {
+    redirect(manualBookingAgendaHref(startsAt));
+  }
+  redirect(manualBookingAgendaHref(booking.starts_at, booking.id));
 }
 
 export type ManualBookingSlotsResult =

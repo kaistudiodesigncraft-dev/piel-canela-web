@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { AdminRouteNav } from "@/components/admin/AdminRouteNav";
 import { BookingStatusTransitionForm } from "@/components/admin/BookingStatusTransitionForm";
@@ -59,7 +59,6 @@ import {
   type AdminAgendaRange,
 } from "@/lib/admin/agenda";
 import { formatPrice } from "@/lib/format";
-import { idempotencyUuid } from "@/lib/idempotency";
 import type { AdminHealthNotice } from "@/lib/admin/catalog-health";
 
 interface SpecialtyRow {
@@ -209,6 +208,8 @@ interface LiveAdminDashboardProps {
   adminName: string;
   canManageAccess: boolean;
   referenceTime: string;
+  manualBookingAttemptId: string;
+  manualBookingFocusId: string | null;
   specialties: SpecialtyRow[];
   rules: AvailabilityRuleRow[];
   exceptions: AvailabilityExceptionRow[];
@@ -255,6 +256,18 @@ function Feedback({ show, error, success, errorText }: { show: boolean; error?: 
   if (show) return <p className="form-message" role="status">{success}</p>;
   if (error) return <p className="form-message form-message--error" role="alert">{errorText}</p>;
   return null;
+}
+
+function ManualBookingKey({ initialId }: { initialId: string }) {
+  const [id] = useState(initialId);
+  return <input type="hidden" name="idempotencyKey" value={id} />;
+}
+
+function SaveManualBookingButton({ hasSlot }: { hasSlot: boolean }) {
+  const { pending } = useFormStatus();
+  return <button className="button button--primary" type="submit" disabled={!hasSlot || pending}>
+    <CheckCircle2 aria-hidden="true" strokeWidth={1.75} />{pending ? "Guardando turno…" : "Guardar turno"}
+  </button>;
 }
 
 function DeleteBookingButton() {
@@ -338,6 +351,8 @@ export function LiveAdminDashboard({
   adminName,
   canManageAccess,
   referenceTime,
+  manualBookingAttemptId,
+  manualBookingFocusId,
   specialties,
   rules,
   exceptions,
@@ -368,7 +383,6 @@ export function LiveAdminDashboard({
   const [manualComboId, setManualComboId] = useState("");
   const [manualExtraIds, setManualExtraIds] = useState<string[]>([]);
   const [manualZoneIds, setManualZoneIds] = useState<string[]>([]);
-  const manualIdempotencyKey = idempotencyUuid(useId());
   const [manualProfessionalId, setManualProfessionalId] = useState("");
   const [manualDate, setManualDate] = useState(defaultStart.slice(0, 10));
   const [manualStartsAt, setManualStartsAt] = useState("");
@@ -378,6 +392,8 @@ export function LiveAdminDashboard({
   const specialtyName = useMemo(() => new Map(specialties.map((item) => [item.id, item.name])), [specialties]);
   const treatmentName = useMemo(() => new Map(treatments.map((item) => [item.id, item.name])), [treatments]);
   const filteredBookings = bookings;
+  const savedManualBooking = manualBookingFocusId ? bookings.find((booking) => booking.id === manualBookingFocusId) : undefined;
+  const savedManualBookingId = savedManualBooking?.id;
   const activeSpecials = monthlySpecials.filter((special) => special.is_active);
   const manualSpecials = activeSpecials.filter((special) => special.treatment_id === manualTreatmentId);
   const manualTreatment = treatments.find((treatment) => treatment.id === manualTreatmentId);
@@ -415,6 +431,7 @@ export function LiveAdminDashboard({
       return () => { isActive = false; };
     }
     void (async () => {
+      setManualStartsAt("");
       setManualSlotsLoading(true);
       setManualSlotsError(false);
       setManualSlots([]);
@@ -442,7 +459,7 @@ export function LiveAdminDashboard({
       }
     });
     return () => { isActive = false; };
-  }, [manualComboId, manualDate, manualExtraIds, manualProfessionalId, manualTreatment?.selection_mode, manualTreatmentId, manualUsesZoneOrder, manualZoneIds]);
+  }, [manualComboId, manualDate, manualExtraIds, manualProfessionalId, manualTreatment?.selection_mode, manualTreatmentId, manualUsesZoneOrder, manualZoneIds, savedManualBookingId]);
   const totalPages = Math.max(1, Math.ceil(agenda.total / agenda.pageSize));
 
   return (
@@ -490,7 +507,14 @@ export function LiveAdminDashboard({
         <Feedback show={feedback.bookingDeleted === "1"} error={feedback.bookingDeleteError} success="La reserva de prueba fue eliminada y quedó registrada en auditoría." errorText={feedback.bookingDeleteError === "code" ? "El código de eliminación no es correcto." : feedback.bookingDeleteError === "rateLimited" ? "Se alcanzó el límite de intentos. Probá nuevamente más tarde." : feedback.bookingDeleteError === "active" ? "Primero cancelá o dejá vencer la reserva antes de eliminarla." : feedback.bookingDeleteError === "package" ? "La reserva pertenece a un paquete y debe conservarse." : feedback.bookingDeleteError === "configuration" ? "La eliminación protegida no está disponible. Contactá a soporte." : "No pudimos eliminar la reserva. No se modificó ningún dato."} />
         <Feedback show={feedback.bookingDetailSaved === "1"} error={feedback.bookingDetailError} success="Notas de la reserva actualizadas." errorText="No se pudieron guardar las notas." />
         <Feedback show={feedback.rescheduleSaved === "1"} error={feedback.rescheduleError} success="Reserva reprogramada y agenda actualizada." errorText={feedback.rescheduleError === "conflict" ? "No hay un profesional disponible en ese horario para la especialidad." : feedback.rescheduleError === "status" ? "El estado actual no permite reprogramar." : "No se pudo reprogramar la reserva."} />
-        <form className="admin-agenda-filters" action="/admin#reservas" method="get">
+        {savedManualBooking ? <>
+          <p className="form-message" role="status">Turno manual guardado: {savedManualBooking.booking_code}. Estás viendo el turno recién guardado.</p>
+          <Link className="text-link" href={adminAgendaHref(agenda.query, { view: "day", status: "all", search: undefined, page: 1 }, "agenda")}>Ver todos los turnos del día</Link>
+        </> : null}
+        {feedback.manualBookingError === "unverified" || (manualBookingFocusId && !savedManualBooking)
+          ? <p className="form-message form-message--error" role="alert">No pudimos verificar el turno en la agenda. Buscalo en la fecha seleccionada antes de volver a cargarlo.</p>
+          : null}
+        <form key={`${agenda.query.view}:${agenda.query.date}:${agenda.query.status}:${agenda.query.search ?? ""}`} className="admin-agenda-filters" action="/admin#reservas" method="get">
           <input type="hidden" name="module" value="agenda" />
           <label className="admin-search"><Search aria-hidden="true" strokeWidth={1.75} /><span className="sr-only">Buscar reservas por nombre, teléfono o código</span><input name="agendaSearch" maxLength={100} defaultValue={agenda.query.search ?? ""} placeholder="Nombre, teléfono o código" /></label>
           <label>Vista<select name="agendaView" defaultValue={agenda.query.view}><option value="day">Día</option><option value="week">Semana</option><option value="all">Historial completo</option></select></label>
@@ -550,9 +574,9 @@ export function LiveAdminDashboard({
 
       {show("agenda") && !unavailable.manual ? <section className="live-admin__section" id="asignar" aria-labelledby="manual-title">
         <div className="admin-section-heading"><div><h2 id="manual-title">Asignar un turno manual</h2><p>Para solicitudes recibidas por WhatsApp, teléfono o en el local. Se valida la disponibilidad de la especialidad y la ocupación del profesional.</p></div><UserPlus aria-hidden="true" strokeWidth={1.75} /></div>
-        <Feedback show={feedback.manualBookingSaved === "1"} error={feedback.manualBookingError} success="Turno manual creado y agregado a la agenda." errorText={feedback.manualBookingError === "conflict" ? "No hay un profesional disponible en ese horario para la especialidad seleccionada." : "No se pudo crear el turno manual."} />
+        <Feedback show={false} error={feedback.manualBookingError === "unverified" ? undefined : feedback.manualBookingError} success="" errorText={feedback.manualBookingError === "conflict" ? "No hay un profesional disponible en ese horario para la especialidad seleccionada." : "No se pudo crear el turno manual."} />
         <form action={createManualBooking} className="admin-form admin-form--wide">
-          <input type="hidden" name="idempotencyKey" value={manualIdempotencyKey} />
+          <ManualBookingKey key={savedManualBookingId ?? "draft"} initialId={manualBookingAttemptId} />
           <div className="admin-form-grid admin-form-grid--3">
             <label>Tratamiento<select name="treatmentId" required value={manualTreatmentId} onChange={(event) => { setManualTreatmentId(event.target.value); setManualComboId(""); setManualExtraIds([]); setManualZoneIds([]); setManualProfessionalId(""); clearManualSlotSelection(); }}>{treatments.map((treatment) => <option key={treatment.id} value={treatment.id}>{treatment.name} · {specialtyName.get(treatment.specialty_id)}</option>)}</select></label>
             {manualTreatment && manualTreatment.selection_mode !== "simple" ? <label>{manualUsesZoneOrder ? "Combo opcional" : "Combo"}<select name="comboId" value={manualComboId} onChange={(event) => { const nextComboId = event.target.value; const included = treatmentCombos.find((combo) => combo.id === nextComboId)?.zone_ids ?? []; setManualComboId(nextComboId); setManualExtraIds([]); setManualZoneIds((current) => current.filter((id) => !included.includes(id))); clearManualSlotSelection(); }} required={!manualUsesZoneOrder}><option value="">{manualUsesZoneOrder ? "Solo zonas sueltas" : "Seleccionar combo"}</option>{manualCombos.map((combo) => <option key={combo.id} value={combo.id}>{combo.name} · {combo.session_count} {combo.session_count === 1 ? "sesión" : "sesiones"} · {formatPrice(combo.fixed_price_cents)}</option>)}</select>{manualUsesZoneOrder ? <small>Podés elegir un combo, zonas sueltas o combinar ambas opciones.</small> : null}</label> : <label>Especial del mes<select name="monthlySpecialId" defaultValue=""><option value="">Sin promoción</option>{manualSpecials.map((special) => <option key={special.id} value={special.id}>{special.title}</option>)}</select></label>}
@@ -579,7 +603,7 @@ export function LiveAdminDashboard({
           </div>
           <div className="admin-form-grid admin-form-grid--3"><label>Nombre y apellido<input name="fullName" minLength={2} maxLength={100} required /></label><label>WhatsApp<input name="phone" type="tel" minLength={8} maxLength={30} required /></label><label>Correo opcional<input name="email" type="email" maxLength={180} /></label></div>
           <div className="admin-form-grid"><label>Estado inicial<select name="status" defaultValue="confirmed"><option value="pending">Pendiente</option><option value="awaiting_deposit">Esperando seña</option><option value="confirmed">Confirmada</option></select></label><label>Nota del cliente<textarea name="customerNotes" rows={3} maxLength={240} /></label><label>Nota interna<textarea name="internalNotes" rows={3} maxLength={1000} /></label></div>
-          <div className="admin-form-footer"><p>La base vuelve a validar disponibilidad, bloqueos y ocupación profesional antes de guardar.</p><button className="button button--primary" type="submit" disabled={!manualStartsAt}><CheckCircle2 aria-hidden="true" strokeWidth={1.75} />Guardar turno</button></div>
+          <div className="admin-form-footer"><p>La base vuelve a validar disponibilidad, bloqueos y ocupación profesional antes de guardar.</p><SaveManualBookingButton hasSlot={Boolean(manualStartsAt)} /></div>
         </form>
       </section> : null}
 

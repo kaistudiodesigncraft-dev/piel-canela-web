@@ -4,11 +4,12 @@ import { LiveAdminDashboard } from "./LiveAdminDashboard";
 vi.mock("@/app/admin/removal-actions", () => ({ removeCatalogEntry: vi.fn() }));
 const { getManualBookingSlotsMock } = vi.hoisted(() => ({ getManualBookingSlotsMock: vi.fn() }));
 vi.mock("@/app/admin/actions", () => ({ createAvailabilityException: vi.fn(), createManualBooking: vi.fn(), createSpecialty: vi.fn(), deleteAvailabilityException: vi.fn(), deleteTestBooking: vi.fn(), getManualBookingSlots: getManualBookingSlotsMock, saveMonthlySpecial: vi.fn(), signOutAdmin: vi.fn(), toggleSpecialty: vi.fn() }));
-vi.mock("@/app/admin/reservas/actions", () => ({ rescheduleBooking: vi.fn(), saveBookingNotes: vi.fn() }));
+vi.mock("@/app/admin/reservas/actions", () => ({ getBookingRescheduleSlots: () => new Promise(() => undefined), rescheduleBooking: vi.fn(), saveBookingNotes: vi.fn() }));
 vi.mock("@/components/admin/WeeklyAvailabilityEditor", () => ({ WeeklyAvailabilityEditor: () => <div>Editor semanal</div> }));
 vi.mock("@/components/admin/BookingStatusTransitionForm", () => ({ BookingStatusTransitionForm: () => null }));
 const props = {
   adminName: "Recepción", canManageAccess: false, referenceTime: "2026-09-10T12:00:00Z",
+  manualBookingAttemptId: "70000000-0000-4000-8000-000000000002", manualBookingFocusId: null,
   specialties: [], rules: [], exceptions: [], treatments: [], treatmentCombos: [], depilationZones: [], treatmentComboExtras: [], zoneOrdersEnabled: true, professionals: [], monthlySpecials: [], bookings: [],
   agenda: { query: { view: "day" as const, date: "2026-09-10", status: "all" as const, page: 1 }, range: { startsAt: null, endsAt: null, previousDate: "2026-09-09", nextDate: "2026-09-11", label: "Hoy" }, total: 0, pageSize: 25, summary: { today: 0, attention: 0, confirmed: 0 } },
 };
@@ -80,5 +81,32 @@ describe("Reception modules", () => {
     screen.getByText("Detalle operativo").click();
     expect(screen.getByRole("button", { name: /eliminar reserva de prueba/i })).toBeInTheDocument();
     expect(screen.getByText(/confirmo que pc-test0001 es una reserva de prueba/i)).toBeInTheDocument();
+  });
+
+  it("keeps the key on retry and replaces it after the saved booking becomes visible", () => {
+    const bookingId = "70000000-0000-4000-8000-000000000001";
+    const nextKey = "70000000-0000-4000-8000-000000000003";
+    const booking = {
+      id: bookingId, treatment_id: "treatment", treatment_combo_id: null, professional_id: null, professional: null,
+      booking_code: "PC-TEST0002", status: "confirmed" as const, starts_at: "2026-09-20T12:00:00Z",
+      ends_at: "2026-09-20T13:00:00Z", duration_snapshot_minutes: 60, applied_price_snapshot_cents: 100000,
+      customer_notes: null, internal_notes: null, created_at: "2026-09-10T12:00:00Z", rescheduled_at: null,
+      reschedule_count: 0, status_reason: null, status_changed_at: null, deposit_confirmed_at: null,
+      completed_at: null, no_show_at: null, combo_name_snapshot: null, package_charge_kind: "standard" as const,
+      customer_package_id: null, history: [], customer: null, treatment: { name: "Tratamiento QA" },
+    };
+    const { container, rerender } = render(<LiveAdminDashboard {...props} feedback={{ module: "agenda" }} />);
+    const formKey = () => container.querySelector('input[name="idempotencyKey"]');
+    expect(formKey()).toHaveValue(props.manualBookingAttemptId);
+    rerender(<LiveAdminDashboard {...props} manualBookingAttemptId={nextKey} feedback={{ module: "agenda", manualBookingError: "unverified" }} />);
+    expect(formKey()).toHaveValue(props.manualBookingAttemptId);
+    expect(screen.getByRole("alert")).toHaveTextContent("antes de volver a cargarlo");
+    rerender(<LiveAdminDashboard {...props} manualBookingAttemptId={nextKey} manualBookingFocusId={bookingId}
+      bookings={[booking]} feedback={{ module: "agenda", manualBookingSaved: "1" }}
+      agenda={{ ...props.agenda, query: { ...props.agenda.query, date: "2026-09-20" }, total: 1 }} />);
+    expect(formKey()).toHaveValue(nextKey);
+    expect(screen.getByText(/Turno manual guardado: PC-TEST0002/)).toHaveAttribute("role", "status");
+    expect(screen.getByLabelText("Fecha de referencia")).toHaveValue("2026-09-20");
+    expect(screen.getByRole("link", { name: "Ver todos los turnos del día" })).toHaveAttribute("href", expect.stringContaining("agendaDate=2026-09-20"));
   });
 });

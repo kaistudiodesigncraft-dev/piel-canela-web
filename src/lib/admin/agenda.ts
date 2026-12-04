@@ -132,6 +132,7 @@ export function adminAgendaPageRange(page: number, pageSize = ADMIN_AGENDA_PAGE_
 export function adminAgendaHref(
   current: AdminAgendaQuery,
   changes: Partial<AdminAgendaQuery>,
+  module?: "agenda",
 ) {
   const next = { ...current, ...changes };
   const params = new URLSearchParams({
@@ -141,6 +142,24 @@ export function adminAgendaHref(
     agendaPage: String(next.page),
   });
   if (next.search) params.set("agendaSearch", next.search);
-  if (next.search) params.set("module", "agenda");
+  if (next.search || module === "agenda") params.set("module", "agenda");
   return `/admin?${params.toString()}#reservas`;
+}
+
+export function manualBookingAgendaHref(startsAt: string, bookingId?: string) {
+  const date = cordobaDateKey(new Date(startsAt));
+  const params = new URLSearchParams({ module: "agenda", agendaView: "day", agendaDate: date });
+  if (bookingId) {
+    params.set("manualBookingSaved", "1");
+    params.set("manualBookingId", bookingId);
+  } else {
+    params.set("manualBookingError", "unverified");
+  }
+  return `/admin?${params.toString()}#reservas`;
+}
+
+export function getManualBookingFocusId(query: Record<string, string | undefined>) {
+  const id = query.manualBookingId;
+  return query.manualBookingSaved === "1" && id &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) ? id : null;
 }

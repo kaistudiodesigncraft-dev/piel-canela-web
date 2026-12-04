@@ -3,6 +3,8 @@ import {
   adminAgendaHref,
   adminAgendaPageRange,
   getAdminAgendaRange,
+  getManualBookingFocusId,
+  manualBookingAgendaHref,
   parseAdminAgendaQuery,
 } from "./agenda";
 
@@ -59,5 +61,17 @@ describe("admin agenda query", () => {
       { view: "week", date: "2026-08-23", status: "all", page: 2 },
       { page: 1, status: "pending" },
     )).toBe("/admin?agendaView=week&agendaDate=2026-08-23&agendaStatus=pending&agendaPage=1#reservas");
+  });
+
+  it("opens the booked day in Córdoba and explicitly targets the saved row", () => {
+    const id = "70000000-0000-4000-8000-000000000001";
+    const url = new URL(manualBookingAgendaHref("2026-12-12T01:30:00Z", id), "https://example.test");
+    const query = Object.fromEntries(url.searchParams);
+    expect(query).toMatchObject({ module: "agenda", agendaDate: "2026-12-11", agendaView: "day" });
+    expect(getManualBookingFocusId(query)).toBe(id);
+    expect(url.hash).toBe("#reservas");
+    expect(getManualBookingFocusId({ manualBookingSaved: "1", manualBookingId: "not-a-booking" })).toBeNull();
+    expect(getManualBookingFocusId({ manualBookingId: id })).toBeNull();
+    expect(manualBookingAgendaHref("2026-12-12T01:30:00Z")).toBe("/admin?module=agenda&agendaView=day&agendaDate=2026-12-11&manualBookingError=unverified#reservas");
   });
 });
