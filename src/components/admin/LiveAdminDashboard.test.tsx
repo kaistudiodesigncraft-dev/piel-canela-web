@@ -65,8 +65,7 @@ describe("Reception modules", () => {
     expect(screen.getByRole("checkbox", { name: /axilas/i })).toBeInTheDocument();
     expect(screen.getByText(/elegí un combo o al menos una zona/i)).toBeInTheDocument();
   });
-  it("offers protected permanent deletion only for final test reservations", () => {
-    const booking = {
+  const pastBooking = {
       id: "70000000-0000-4000-8000-000000000001", treatment_id: "treatment", treatment_combo_id: null,
       professional_id: null, professional: null, booking_code: "PC-TEST0001", status: "expired" as const,
       starts_at: "2026-09-01T12:00:00Z", ends_at: "2026-09-01T13:00:00Z", duration_snapshot_minutes: 60,
@@ -74,9 +73,32 @@ describe("Reception modules", () => {
       rescheduled_at: null, reschedule_count: 0, status_reason: null, status_changed_at: null, deposit_confirmed_at: null,
       completed_at: null, no_show_at: null, combo_name_snapshot: null, package_charge_kind: "standard" as const,
       customer_package_id: null, history: [], customer: { full_name: "Prueba", phone: "3510000000", email: null },
-      treatment: { name: "Tratamiento" },
-    };
+      treatment: { name: "Tratamiento" }, treatment_name_snapshot: null,
+  };
+  it("muestra los nombres originales de cinco turnos renombrados, incluso si otra ficha reutiliza el nombre", () => {
+    const cases = [
+      ["Higiene facial c/ microneedling", "Higiene + dermapen con PDRN y exosomas"],
+      ["Higiene Facial full con Extracciones", "Higiene Facial full Extracciones"],
+      ["Higiene facial + peeling Químico", "Peeling de verano - Efecto GLOW"],
+      ["Higiene facial + peeling Químico", "Peeling de verano - Efecto GLOW"],
+      ["Higiene facial profunda", "Valoracion facial + Higiene express"],
+    ] as const;
+    const bookings = cases.map(([original,name],i)=>({
+      ...pastBooking, id: String(i), booking_code: "QA-"+i,
+      treatment_name_snapshot: original, treatment: {name},
+    }));
+    render(<LiveAdminDashboard {...props} feedback={{ module:"agenda" }} bookings={bookings} agenda={{...props.agenda,total:5}} />);
+    const rows = screen.getAllByRole("article");
+    expect(rows).toHaveLength(5);
+    cases.forEach(([original,current],i)=>{
+      expect(rows[i]).toHaveTextContent(original);
+      expect(rows[i]).not.toHaveTextContent(current);
+    });
+  });
+  it("offers protected permanent deletion only for final test reservations", () => {
+    const booking = pastBooking;
     render(<LiveAdminDashboard {...props} feedback={{ module: "agenda" }} bookings={[booking]} agenda={{ ...props.agenda, total: 1 }} />);
+    expect(screen.getByRole("article")).toHaveTextContent("Tratamiento");
 
     screen.getByText("Detalle operativo").click();
     expect(screen.getByRole("button", { name: /eliminar reserva de prueba/i })).toBeInTheDocument();
@@ -93,7 +115,7 @@ describe("Reception modules", () => {
       customer_notes: null, internal_notes: null, created_at: "2026-09-10T12:00:00Z", rescheduled_at: null,
       reschedule_count: 0, status_reason: null, status_changed_at: null, deposit_confirmed_at: null,
       completed_at: null, no_show_at: null, combo_name_snapshot: null, package_charge_kind: "standard" as const,
-      customer_package_id: null, history: [], customer: null, treatment: { name: "Tratamiento QA" },
+      customer_package_id: null, history: [], customer: null, treatment: { name: "Tratamiento QA" }, treatment_name_snapshot: " ",
     };
     const { container, rerender } = render(<LiveAdminDashboard {...props} feedback={{ module: "agenda" }} />);
     const formKey = () => container.querySelector('input[name="idempotencyKey"]');
@@ -105,6 +127,7 @@ describe("Reception modules", () => {
       bookings={[booking]} feedback={{ module: "agenda", manualBookingSaved: "1" }}
       agenda={{ ...props.agenda, query: { ...props.agenda.query, date: "2026-09-20" }, total: 1 }} />);
     expect(formKey()).toHaveValue(nextKey);
+    expect(screen.getByRole("article")).toHaveTextContent("Tratamiento QA");
     expect(screen.getByText(/Turno manual guardado: PC-TEST0002/)).toHaveAttribute("role", "status");
     expect(screen.getByLabelText("Fecha de referencia")).toHaveValue("2026-09-20");
     expect(screen.getByRole("link", { name: "Ver todos los turnos del día" })).toHaveAttribute("href", expect.stringContaining("agendaDate=2026-09-20"));

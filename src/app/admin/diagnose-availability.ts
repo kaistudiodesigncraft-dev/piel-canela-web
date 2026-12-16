@@ -36,7 +36,7 @@ export async function diagnoseAvailability(input: unknown): Promise<string[]> {
 
   // Never call the public slots RPC: it also expires pending bookings.
   const [treatment, settings, offered, links] = await Promise.all([
-    db.from("treatments").select("specialty_id,professional_id,duration_minutes,buffer_minutes,start_interval_minutes,service_frequency,selection_mode,config_enabled,booking_config").eq("id",treatmentId).eq("is_active",true).maybeSingle(),
+    db.from("treatments").select("id,name,specialty_id,professional_id,duration_minutes,buffer_minutes,start_interval_minutes,service_frequency,selection_mode,config_enabled,booking_config").eq("id",treatmentId).eq("is_active",true).maybeSingle(),
     db.from("business_settings").select("timezone,minimum_notice_minutes,maximum_advance_days,pending_expiry_minutes").eq("singleton",true).single(),
     db.rpc("is_treatment_offered_on_date",{requested_treatment_id:treatmentId,requested_date:date}),
     db.from("treatment_professionals").select("professional_id,is_active",{ count: "exact" }).eq("treatment_id",treatmentId),
@@ -45,16 +45,18 @@ export async function diagnoseAvailability(input: unknown): Promise<string[]> {
   const cfg = settings.data;
   if (treatment.error || !cfg || settings.error || offered.error || !links.data || links.error || links.count !== links.data.length) return failure;
   if (!t) return ["El tratamiento ya no está activo. Actualizá el panel."];
+  if (t.id !== treatmentId || !t.name?.trim()) return failure;
+  const currentName = `Tratamiento: ${t.name.trim()}`;
   if (cfg.timezone !== "America/Argentina/Cordoba") return failure;
   const today = buildBookingDates(now,1)[0]!.value;
   if (date < today) return ["Elegí hoy o una fecha futura."];
   if (start > Date.parse(today+"T00:00:00-03:00")+cfg.maximum_advance_days*86400000)
-    return [`Todavía no se puede reservar. La agenda abre con ${cfg.maximum_advance_days} días de anticipación.`];
-  if (!offered.data) return [t.service_frequency === "monthly" ? "Esa fecha no coincide con la frecuencia mensual del tratamiento." : "El tratamiento no se ofrece ese día."];
+    return [currentName, `Todavía no se puede reservar. La agenda abre con ${cfg.maximum_advance_days} días de anticipación.`];
+  if (!offered.data) return [currentName, t.service_frequency === "monthly" ? "Esa fecha no coincide con la frecuencia mensual del tratamiento." : "El tratamiento no se ofrece ese día."];
   const variable = t.config_enabled ? t.booking_config?.mode !== "simple" : t.selection_mode !== "simple";
-  if (variable && !minutes) return ["Ingresá la duración total de las opciones elegidas, sin margen, para simular ese turno."];
+  if (variable && !minutes) return [currentName, "Ingresá la duración total de las opciones elegidas, sin margen, para simular ese turno."];
   const ids = links.data.length ? links.data.filter(l=>l.is_active).map(l=>l.professional_id) : [t.professional_id].filter(Boolean);
-  if (!ids.length) return ["No hay profesionales activos asignados al tratamiento."];
+  if (!ids.length) return [currentName, "No hay profesionales activos asignados al tratamiento."];
   const specialty = t.specialty_id;
   const exact = { count: "exact" } as const;
   const [rules, exceptions, professionals, skills, schedules, changes, bookings] = await Promise.all([
@@ -91,9 +93,9 @@ export async function diagnoseAvailability(input: unknown): Promise<string[]> {
         (b.status!=="pending" || Date.parse(b.created_at)>=cutoff)).map(span),
     };
   });
-  return explainDay({
+  return [currentName, ...explainDay({
     windows, blocks, staff, duration: variable ? minutes! : t.duration_minutes,
     buffer: t.buffer_minutes, step: t.start_interval_minutes,
     earliest: Math.ceil((now.getTime()-start)/60000)+cfg.minimum_notice_minutes,
-  });
+  })];
 }

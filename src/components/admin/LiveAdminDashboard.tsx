@@ -189,6 +189,7 @@ interface AdminBookingRow {
   deposit_confirmed_at: string | null;
   completed_at: string | null;
   no_show_at: string | null;
+  treatment_name_snapshot: string | null;
   combo_name_snapshot: string | null;
   zone_names?: string[];
   package_charge_kind: "standard" | "package_initial" | "package_included";
@@ -534,7 +535,7 @@ export function LiveAdminDashboard({
             {filteredBookings.map((booking) => {
               const transitions = availableBookingStatusTransitions(booking.status, booking.starts_at, referenceTime);
               const customerName = booking.customer?.full_name ?? "Cliente";
-              const treatmentName = booking.treatment?.name ?? "Tratamiento";
+              const treatmentName = booking.treatment_name_snapshot?.trim() || booking.treatment?.name?.trim() || "Tratamiento";
               const phone = booking.customer?.phone ?? "";
               const whatsappMessage = buildAdminWhatsAppMessage({
                 customerName,
