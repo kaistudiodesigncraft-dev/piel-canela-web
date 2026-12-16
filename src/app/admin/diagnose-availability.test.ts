@@ -1,0 +1,32 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { diagnoseAvailability } from "./diagnose-availability";
+
+const { from, rpc } = vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn()}));
+vi.mock("@/lib/admin/require-admin",()=>({requireAdmin: async()=>({supabase:{from,rpc}})}));
+afterEach(()=>vi.useRealTimers());
+
+it("solo lee, considera la ocupación y no informa disponibilidad con resultados truncados",async()=>{
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-16T17:00:00Z"));
+  const rows: Record<string,unknown[]> = {
+    treatments:[{specialty_id:"s",professional_id:"p",duration_minutes:70,buffer_minutes:5,start_interval_minutes:15,selection_mode:"simple"}],
+    business_settings:[{timezone:"America/Argentina/Cordoba",minimum_notice_minutes:180,maximum_advance_days:45,pending_expiry_minutes:30}],
+    availability_rules:[{start_time:"17:00",end_time:"20:00"}],
+    professionals:[{public_name:"Profesional",id:"p",specialty_id:"s"}],
+    bookings:[{professional_id:"p",status:"confirmed",starts_at:"2026-12-22T21:00Z",ends_at:"2026-12-22T22:05Z"}],
+  };
+  let truncated=false;
+  from.mockImplementation((table:string)=>{
+    const data=rows[table] ?? [];
+    const one=()=>({data:data[0]});
+    return {data,count:truncated && table==="bookings"?2:data.length,select:vi.fn().mockReturnThis(),
+      eq:vi.fn().mockReturnThis(),lt:vi.fn().mockReturnThis(),gt:vi.fn().mockReturnThis(),
+      in:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),single:one,maybeSingle:one};
+  });
+  rpc.mockResolvedValue({data:true});
+  const input={treatmentId:"30000000-0000-4000-8000-000000000001",date:"2026-12-22"};
+  expect((await diagnoseAvailability(input)).join(" ")).toContain("Faltan 15 min");
+  truncated=true;
+  expect((await diagnoseAvailability(input)).join(" ")).toContain("No pudimos comprobar");
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual(["is_treatment_offered_on_date","is_treatment_offered_on_date"]);
+});

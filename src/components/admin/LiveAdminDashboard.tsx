@@ -28,6 +28,7 @@ import { useFormStatus } from "react-dom";
 import { AdminRouteNav } from "@/components/admin/AdminRouteNav";
 import { BookingStatusTransitionForm } from "@/components/admin/BookingStatusTransitionForm";
 import { WeeklyAvailabilityEditor } from "@/components/admin/WeeklyAvailabilityEditor";
+import { AvailabilityCheck } from "@/components/admin/AvailabilityCheck";
 import { CatalogRemovalDialog } from "@/components/admin/CatalogRemovalDialog";
 import {
   createAvailabilityException,
@@ -607,6 +608,7 @@ export function LiveAdminDashboard({
         </form>
       </section> : null}
 
+      {show("availability") && !unavailable.availability ? <AvailabilityCheck treatments={treatments} /> : null}
       {show("availability") && !unavailable.availability ? <section className="live-admin__section" id="disponibilidad" aria-labelledby="availability-title">
         <div className="admin-section-heading"><div><h2 id="availability-title">Disponibilidad habitual</h2><p>Elegí una especialidad y definí en qué días y franjas puede recibir turnos. La duración y la frecuencia de inicio se configuran en cada tratamiento.</p></div><CalendarClock aria-hidden="true" strokeWidth={1.75} /></div>
         <WeeklyAvailabilityEditor
