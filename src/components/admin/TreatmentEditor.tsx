@@ -4,6 +4,7 @@ import { AlertCircle, Check, Eye, ImageIcon, LoaderCircle, Settings2, UploadClou
 import Image from "next/image";
 import Link from "next/link";
 import { preserveSubmittedForm } from "@/lib/admin/preserve-form";
+import { exampleStarts, type IntervalSettings } from "@/lib/admin/interval-settings";
 import { preventImplicitFormSubmit } from "@/lib/admin/form-safety";
 import { useUnsavedChangesGuard } from "@/lib/admin/use-unsaved-changes-guard";
 import { useActionState, useEffect, useRef, useState } from "react";
@@ -37,6 +38,7 @@ import { CatalogRemovalDialog } from "./CatalogRemovalDialog";
 import type { SpecialReassignmentTarget } from "@/lib/admin/catalog-removal";
 
 interface TreatmentEditorProps {
+  intervals?: IntervalSettings | null;
   treatmentId: string;
   isNew: boolean;
   categories: AdminCategoryRow[];
@@ -131,14 +133,19 @@ function EditorSubmitButtons({ isNew, isPublished, mediaBusy, requiresReload }: 
 }
 
 
-export function TreatmentEditor({ treatmentId, isNew, categories, specialties, professionals, treatment, specialReassignmentTargets = [] }: TreatmentEditorProps) {
+export function TreatmentEditor({ treatmentId, isNew, categories, specialties, professionals, treatment, intervals, specialReassignmentTargets = [] }: TreatmentEditorProps) {
   const formId = `treatment-${treatmentId}`;
   const [actionState, formAction] = useActionState(saveTreatment, initialSaveTreatmentState);
   const [selectedSpecialty, setSelectedSpecialty] = useState(treatment?.specialty_id ?? "");
   const [selectedProfessionals, setSelectedProfessionals] = useState<string[]>(treatment?.professional_ids ?? (treatment?.professional_id ? [treatment.professional_id] : []));
   const [durationMinutes, setDurationMinutes] = useState(treatment?.duration_minutes ?? 60);
   const [bufferMinutes, setBufferMinutes] = useState(treatment?.buffer_minutes ?? 15);
-  const [startIntervalMinutes, setStartIntervalMinutes] = useState<15 | 30 | 60>(treatment?.start_interval_minutes ?? 30);
+  const original = treatment?.start_interval_minutes ?? 30;
+  const [baseInterval, setBaseInterval] = useState<number>(original);
+  const [assignment, setAssignment] = useState<number | null>(
+    isNew && intervals?.enabled ? intervals.suggested : intervals?.override ?? null,
+  );
+  const startIntervalMinutes = intervals?.enabled ? assignment ?? original : baseInterval;
   const [serviceFrequency, setServiceFrequency] = useState<"weekly" | "monthly">(treatment?.service_frequency ?? "weekly");
   const [monthlyWeekday, setMonthlyWeekday] = useState(treatment?.monthly_weekday ?? 4);
   const [monthlyOrdinals, setMonthlyOrdinals] = useState<number[]>(treatment?.monthly_occurrence_ordinals?.length ? treatment.monthly_occurrence_ordinals : [1]);
@@ -278,7 +285,7 @@ export function TreatmentEditor({ treatmentId, isNew, categories, specialties, p
 
   return (
     <div className="admin-treatment-editor-shell">
-      <form action={formAction} className="admin-form admin-form--treatment admin-treatment-editor" onKeyDown={preventImplicitFormSubmit} onSubmit={(event) => preserveSubmittedForm(event.currentTarget)} onInput={() => setIsDirty(true)}>
+      <form action={formAction} className="admin-form admin-form--treatment admin-treatment-editor" onKeyDown={preventImplicitFormSubmit} onSubmit={(event) => preserveSubmittedForm(event.currentTarget)} onChange={() => setIsDirty(true)}>
         <input type="hidden" name="treatmentId" value={treatmentId} />
         <input type="hidden" name="isNew" value={String(isNew)} />
         <input type="hidden" name="expectedUpdatedAt" value={treatment?.updated_at ?? ""} />
@@ -352,7 +359,33 @@ export function TreatmentEditor({ treatmentId, isNew, categories, specialties, p
           <div className={`admin-form-grid ${selectionMode === "simple" ? "admin-form-grid--3" : ""}`}>
             {selectionMode === "simple" ? <label htmlFor={`${formId}-durationMinutes`}>Duración<input id={`${formId}-durationMinutes`} name="durationMinutes" type="number" min="5" max="480" step="5" value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))} required /></label> : null}
             <label htmlFor={`${formId}-bufferMinutes`}>Preparación entre turnos<input id={`${formId}-bufferMinutes`} name="bufferMinutes" type="number" min="0" max="180" step="5" value={bufferMinutes} onChange={(event) => setBufferMinutes(Number(event.target.value))} required /></label>
-            <label htmlFor={`${formId}-startIntervalMinutes`}>Frecuencia de inicio<select id={`${formId}-startIntervalMinutes`} name="startIntervalMinutes" value={startIntervalMinutes} onChange={(event) => setStartIntervalMinutes(Number(event.target.value) as 15 | 30 | 60)} required><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">60 minutos</option></select><small>Define cada cuánto puede comenzar. No modifica su duración.</small></label>
+            {intervals?.enabled ? <div>
+              <input type="hidden" name="intervalVersion" value={intervals.version} />
+              <input type="hidden" name="startIntervalMinutes" value={original} />
+              <label htmlFor={`${formId}-startIntervalMinutes`}>Frecuencia de inicio
+                <select id={`${formId}-startIntervalMinutes`} name="assignedMinutes" value={assignment ?? "original"}
+                  onChange={e=>setAssignment(e.target.value === "original" ? null : Number(e.target.value))}>
+                  {!isNew && <option value="original">Original · {original} min</option>}
+                  {intervals.allowed.map(n => <option key={n} value={n}>Cada {n} min{isNew && n === intervals.suggested ? " · sugerido" : ""}</option>)}
+                </select>
+                <small aria-live="polite">Ejemplo desde las 09:00: {exampleStarts(startIntervalMinutes)}. Solo se ofrecen turnos que entran completos.</small>
+              </label>
+              {!isNew && intervals.override !== null && <p>Personalizado: {intervals.override} min. Original: {original} min.</p>}
+              {!isNew && intervals.override !== null && assignment === null && <label className="admin-check">
+                <input name="restoreInterval" type="checkbox" required />
+                Volver al intervalo original de {original} minutos al guardar.
+              </label>}
+              <FieldError id={`${formId}-startIntervalMinutes-error`} messages={fieldError("startIntervalMinutes")} />
+            </div> : intervals === null ? <div>
+              <input type="hidden" name="startIntervalMinutes" value={original} />
+              <p role="alert">No se pudo verificar el intervalo de inicio. Recargá la página antes de guardar.</p>
+            </div> : <label htmlFor={`${formId}-startIntervalMinutes`}>Frecuencia de inicio
+              <select id={`${formId}-startIntervalMinutes`} name="startIntervalMinutes" value={baseInterval} onChange={e => setBaseInterval(Number(e.target.value))} required>
+                {[15,30,60].map(n=><option key={n} value={n}>{n} minutos</option>)}
+              </select>
+              <small>Define cada cuánto puede comenzar. No modifica su duración.</small>
+              {intervals?.override != null && <small>El intervalo personalizado de {intervals.override} min está pausado.</small>}
+            </label>}
           </div>
           <div className="admin-field-note admin-field-note--prominent">
             <label htmlFor={`${formId}-serviceFrequency`}>Cuándo se ofrece

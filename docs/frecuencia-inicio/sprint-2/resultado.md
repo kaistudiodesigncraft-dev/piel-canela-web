@@ -1,0 +1,24 @@
+# Intervalos de inicio · Ensayo del motor y avance del panel
+
+18/12/2026 · Local. Ninguna lectura o escritura de producción en esta fase, ni push, ni despliegue. Las versiones de ensayo están fuera de la cola de migraciones activa.
+
+## Sprint 2: resultado
+
+Desde la raíz: `node scripts/test-local-start-intervals.mjs`. PostgreSQL 17 efímero de Supabase con Docker Desktop, sin red, sin volúmenes del equipo, sin credenciales externas y con tareas cron deshabilitadas. Se reconstruyeron 71 migraciones del repositorio con simulaciones mínimas de Auth y Storage. Sólo registros sintéticos y transacciones descartadas. La prueba no usa una copia de la agenda de la clienta.
+
+- [Motor aprobado](../ensayo/supabase/migrations/20261217214730_effective_start_interval_engine.sql) y [reversión](rollback.sql): instalación tras Sprint 1 y reversión en orden inverso. Las seis funciones originales recuperaron sus definiciones. Las dos nuevas se retiraron del circuito activo sin borrarlas.
+- [Pruebas de inicio](turnos.sql): 24 intervalos de 5 a 120 minutos en múltiplos de 5, comparación de dos listados con la serie esperada, conservación de 15/30/60 sin asignación y control de permisos.
+- Fecha disponible → listado → rechazo de 09:06 → alta pública 09:05 → el inicio ocupado desaparece → turno manual 09:35. Se verificaron ambas filas con el mismo profesional, duración de 30 minutos, 100000 centavos e intervalo original de 30 intacto. El diagnóstico devolvió 5 al rol manager y denegó la consulta sin rol habilitado.
+- Pasaron los casos SQL de reservas configurables H3, pedido de zonas de Depilación, paquetes H10 e integridad con reprogramación. Resultado de reprogramación: 12:05–13:20 de Córdoba. El fixture mensual usa el último día de la semana correspondiente cuando la fecha de prueba cae en una quinta ocurrencia.
+- Cinco controles: antes, tras abortar Sprint 1, tras confirmar Sprint 1, tras revertir Sprint 2 y tras retirar Sprint 1. Coincidieron las nueve huellas de [control](../sprint-1/control.sql) y el SHA-256 del esquema preexistente: `2e2c70ce3275d824f6f2a6c5e1287b5c5456db19577447e9288630a5b0a47052`. El volcado excluye expresamente los esquemas nuevos de configuración y de retiro. No equivale a eliminar los objetos archivados ni a revertir el historial de migraciones.
+- Alcance: reserva de punta a punta en PostgreSQL, desde la consulta hasta la fila guardada. No se probó navegador → servidor Next.js → Supabase real ni se enviaron mensajes de WhatsApp.
+
+## Sprint 3: código preparado, SQL sin ejecutar
+
+[Propuesta completa](../ensayo/supabase/migrations/20261218035150_start_interval_admin.sql) · [Rollback](../sprint-3/rollback.sql). Tres funciones nuevas para consultar los ajustes, guardar la política del negocio y guardar una ficha con su asignación en una sola transacción. Sin carga inicial, sin asignaciones masivas y sin cambiar las seis funciones del motor. Las escrituras se realizan únicamente al invocar los nuevos guardados. El retiro del panel conserva asignaciones y auditoría: revertir primero la interfaz. No revertir el motor con personalizaciones activas.
+
+- Configuración → Intervalos de inicio: inicialmente desactivado. El mínimo es la menor opción habilitada. Se impide quitar valores sugeridos o en uso y se listan las fichas que los usan. Cambiar la sugerencia no reasigna fichas existentes. Pausar o reactivar asignaciones exige confirmación en la interfaz.
+- Catálogo → Agenda y precio: valor original o asignación por tratamiento, vista de inicios posibles y confirmación al restaurar. El listado, la agenda semanal y los combos muestran el valor efectivo por UUID. Ante error de lectura se avisa sin inventar un intervalo. No cambia la duración ni la frecuencia semanal o mensual.
+- Corrección de interfaz: marcar el formulario como modificado en el primer evento input podía restablecer un selector controlado antes de procesar change. Se reproduce y verifica con interacción simulada, incluida la vuelta al intervalo original.
+- Vitest: 112 pruebas en 28 archivos. `vitest run CatalogAdmin WeeklyAvailabilityEditor DepilationComboAdmin LiveAdminDashboard IntervalSettingsAdmin TreatmentEditor start-interval availability booking zone-order-actions depilation-order --config vitest.config.mts --maxWorkers=3 --pool=forks`. TypeScript sin emisión: 331 entradas, 0 errores excluyendo la copia ajena en backups/. ESLint dirigido sin errores. Análisis estático de SQL y reversión: 27 sentencias, 4 bloques PL/pgSQL. Esto no certifica su ejecución.
+- Próximo paso tras aprobación: probar en clúster descartable los permisos, guardado y reversión de ajustes, conflictos de edición, auditoría y reservas después de asignar y restaurar. Quedan la integración de navegador, concurrencia y rendimiento. No aplicar en producción. La clave de negocio es preparación para multitenencia, no aislamiento completo entre clientes.

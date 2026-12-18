@@ -6,6 +6,7 @@ import { AdminRouteNav } from "@/components/admin/AdminRouteNav";
 import { TreatmentEditor } from "@/components/admin/TreatmentEditor";
 import { loadTreatmentEditorTaxonomies } from "@/lib/admin/treatment-editor-data";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
 
 export const metadata: Metadata = {
   title: "Nuevo tratamiento",
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 
 export default async function NewTreatmentPage() {
   const { supabase, profile } = await requireAdmin();
-  const data = await loadTreatmentEditorTaxonomies(supabase);
+  const [data, intervals] = await Promise.all([loadTreatmentEditorTaxonomies(supabase), loadIntervalSettings(supabase)]);
   return (
     <div className="live-admin site-container">
       <header className="live-admin__header admin-editor-page-header">
@@ -25,7 +26,7 @@ export default async function NewTreatmentPage() {
         </div>
       </header>
       <AdminRouteNav current="catalog" canManageAccess={profile.role === "admin"} />
-      <TreatmentEditor treatmentId={randomUUID()} isNew {...data} />
+      <TreatmentEditor treatmentId={randomUUID()} isNew intervals={intervals} {...data} />
     </div>
   );
 }

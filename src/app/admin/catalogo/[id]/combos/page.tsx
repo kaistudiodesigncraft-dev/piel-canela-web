@@ -7,6 +7,8 @@ import { DepilationComboAdmin } from "@/components/admin/DepilationComboAdmin";
 import { DepilationDiscountForm } from "@/components/admin/DepilationDiscountForm";
 import { treatmentUsesCombos, type TreatmentSelectionMode } from "@/domain/treatment";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
+import { intervalForDisplay } from "@/lib/admin/interval-settings";
 
 export const metadata: Metadata = { title: "Combos de depilación" };
 
@@ -16,7 +18,8 @@ export default async function TreatmentCombosPage({ params, searchParams }: { pa
   const zoneOrdersEnabled = process.env.DEPILATION_ZONES_ENABLED === "true";
   const discountResult = zoneOrdersEnabled ? await supabase.from("business_settings")
     .select("depilation_discount_percent").eq("singleton", true).maybeSingle() : null;
-  const [treatmentResult, zonesResult, combosResult, linksResult, extrasResult, allowedExtrasResult, bookingsResult, packagesResult, settingsResult] = await Promise.all([
+  const [intervalSettings, treatmentResult, zonesResult, combosResult, linksResult, extrasResult, allowedExtrasResult, bookingsResult, packagesResult, settingsResult] = await Promise.all([
+    loadIntervalSettings(supabase),
     supabase.from("treatments").select("id,name,slug,selection_mode,buffer_minutes,start_interval_minutes").eq("id", id).maybeSingle(),
     supabase.from("depilation_zones").select("id,name,audience,reference_price_cents,duration_minutes,is_active,display_order,updated_at").order("display_order").order("name"),
     supabase.from("treatment_combos").select("id,name,description,audience,mode,session_count,pricing_mode,discount_percent,tier_min_items,tier_discount_percent,allow_public_extras,fixed_price_cents,appointment_duration_minutes,validity_days,is_active,display_order,updated_at").eq("treatment_id", id).order("display_order").order("name"),
@@ -53,5 +56,5 @@ export default async function TreatmentCombosPage({ params, searchParams }: { pa
     {zoneOrdersEnabled ? discountResult?.data && !discountResult.error
       ? <DepilationDiscountForm initialPercent={Number(discountResult.data.depilation_discount_percent)} />
       : <p className="form-message form-message--error" role="alert">El descuento global todavía no está disponible. Falta verificar la migración; no se modificaron tus precios.</p> : null}
-    <DepilationComboAdmin zoneOrdersEnabled={zoneOrdersEnabled} treatmentId={id} treatmentName={treatmentResult.data.name} treatmentBufferMinutes={treatmentResult.data.buffer_minutes} startIntervalMinutes={treatmentResult.data.start_interval_minutes} featureEnabled={settingsResult.data?.depilation_combos_enabled ?? false} zones={zones} extras={extrasResult.data ?? []} combos={combos} feedback={await searchParams} /></div>;
+    <DepilationComboAdmin zoneOrdersEnabled={zoneOrdersEnabled} treatmentId={id} treatmentName={treatmentResult.data.name} treatmentBufferMinutes={treatmentResult.data.buffer_minutes} startIntervalMinutes={intervalForDisplay(intervalSettings)(treatmentResult.data)} featureEnabled={settingsResult.data?.depilation_combos_enabled ?? false} zones={zones} extras={extrasResult.data ?? []} combos={combos} feedback={await searchParams} /></div>;
 }

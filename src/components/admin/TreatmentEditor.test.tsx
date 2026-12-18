@@ -83,6 +83,31 @@ const savedTreatment = {
 
 describe("TreatmentEditor", () => {
   beforeEach(() => vi.clearAllMocks());
+  const intervals = {allowed:[5,10,30], suggested:5, enabled:true, override:null, used:[], assignments:[], version:"a".repeat(32)};
+
+  it("sugiere el intervalo sólo en altas y conserva el valor base de la ficha", () => {
+    const {container} = render(<TreatmentEditor treatmentId={savedTreatment.id} isNew intervals={intervals}
+      categories={[category]} specialties={[specialty]} professionals={[]} />);
+    expect(screen.getByRole("combobox",{name:/Frecuencia de inicio/})).toHaveValue("5");
+    expect(screen.getByText(/09:00, 09:05, 09:10/)).toBeVisible();
+    const values = new FormData(container.querySelector("form")!);
+    expect(values.get("startIntervalMinutes")).toBe("30");
+    expect(values.get("assignedMinutes")).toBe("5");
+  });
+  it("no personaliza tratamientos existentes sin elegirlo", () => {
+    render(<TreatmentEditor treatmentId={savedTreatment.id} isNew={false} intervals={intervals}
+      treatment={savedTreatment} categories={[category]} specialties={[specialty]} professionals={[compatibleProfessional]} />);
+    expect(screen.getByRole("combobox",{name:/Frecuencia de inicio/})).toHaveValue("original");
+  });
+  it("requiere confirmar la vuelta al intervalo original", async () => {
+    render(<TreatmentEditor treatmentId={savedTreatment.id} isNew={false} intervals={{...intervals,override:10,used:[10]}}
+      treatment={savedTreatment} categories={[category]} specialties={[specialty]} professionals={[compatibleProfessional]} />);
+    const field = screen.getByRole("combobox",{name:/Frecuencia de inicio/});
+    expect(field).toHaveValue("10");
+    await userEvent.setup().selectOptions(field,"original");
+    expect(field).toHaveValue("original");
+    expect(screen.getByRole("checkbox",{name:/Volver al intervalo original/})).toBeRequired();
+  });
 
   it("separates draft saving from publication", () => {
     render(<TreatmentEditor treatmentId="40000000-0000-4000-8000-000000000001" isNew categories={[category]} specialties={[specialty]} professionals={[]} />);
@@ -96,7 +121,7 @@ describe("TreatmentEditor", () => {
 
     const frequency = screen.getByRole("combobox", { name: /Cuándo se ofrece/i });
     expect(frequency).toHaveValue("weekly");
-    fireEvent.change(frequency, { target: { value: "monthly" } });
+    await user.selectOptions(frequency, "monthly");
     await user.selectOptions(screen.getByRole("combobox", { name: /Día de atención/i }), "4");
 
     expect(screen.getByRole("checkbox", { name: /Primer jueves/i })).toBeChecked();

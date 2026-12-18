@@ -5,6 +5,8 @@ import { signOutAdmin } from "@/app/admin/actions";
 import { AdminRouteNav } from "@/components/admin/AdminRouteNav";
 import { BusinessSettingsAdmin, type BusinessSettingsRow } from "@/components/admin/BusinessSettingsAdmin";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { IntervalSettingsAdmin } from "@/components/admin/IntervalSettingsAdmin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
 import { PUBLIC_BUSINESS_DETAILS_COLUMNS } from "@/lib/admin/public-business-details";
 
 export const metadata: Metadata = {
@@ -14,6 +16,7 @@ export const metadata: Metadata = {
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { supabase, profile } = await requireAdmin();
+  const intervals = await loadIntervalSettings(supabase);
   const { data, error } = await supabase.from("business_settings")
     .select("singleton,business_name,timezone,minimum_notice_minutes,maximum_advance_days,pending_expiry_minutes,whatsapp_number,address,public_email,instagram_url,deposit_text,cancellation_policy,updated_at")
     .eq("singleton", true)
@@ -31,6 +34,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <AdminRouteNav current="settings" canManageAccess={profile.role === "admin"} />
       {!settings.whatsapp_number?.trim() || !settings.public_email?.trim() ? <p className="form-message form-message--error" role="alert">Faltan datos de contacto público. Completá WhatsApp con código de país y correo en este formulario, guardá y verificá el pie de la web pública. El enlace “Consultar” depende de estos datos.</p> : null}
       <BusinessSettingsAdmin settings={settings} publicDetailsAvailable={publicDetailsAvailable} feedback={await searchParams} />
+      {intervals && <IntervalSettingsAdmin initial={intervals} />}
+      {intervals === null && <p role="alert">No se pudieron leer los intervalos. Recargá la página antes de cambiarlos.</p>}
     </div>
   );
 }

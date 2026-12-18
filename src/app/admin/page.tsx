@@ -9,6 +9,8 @@ import {
   parseAdminAgendaQuery,
 } from "@/lib/admin/agenda";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
+import { intervalForDisplay, intervalLabel } from "@/lib/admin/interval-settings";
 import { MESSAGE_EVENTS, type MessageEvent, type MessageTemplates } from "@/domain/whatsapp";
 import { buildAdminHealthNotices } from "@/lib/admin/catalog-health";
 import { createSupportCode, reportOperationalEvent } from "@/lib/observability";
@@ -87,6 +89,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   else bookingsRequest = bookingsRequest.range(from, to);
 
   const [
+    intervalSettings,
     specialtiesResult,
     rulesResult,
     exceptionsResult,
@@ -105,6 +108,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     attentionCountResult,
     confirmedCountResult,
   ] = await Promise.all([
+    loadIntervalSettings(supabase),
     supabase.from("specialties").select("id,name,slug,description,display_order,is_active").order("display_order"),
     supabase.from("availability_rules").select("id,specialty_id,weekday,start_time,end_time").eq("is_active", true).order("weekday").order("start_time"),
     supabase.from("availability_exceptions").select("id,specialty_id,kind,starts_at,ends_at,public_reason,internal_reason").gte("ends_at", nowIso).order("starts_at").limit(40),
@@ -229,6 +233,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     extra_ids: allowedExtraIdsByCombo.get(combo.id) ?? [],
     zone_ids: zoneIdsByCombo.get(combo.id) ?? [],
   }));
+  const displayInterval = intervalForDisplay(intervalSettings);
   const operationalNotices = specialtiesResult.error || rulesResult.error || treatmentsResult.error || professionalsResult.error
     ? []
     : buildAdminHealthNotices({
@@ -256,7 +261,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       specialties={specialtiesResult.data ?? []}
       rules={rulesResult.data ?? []}
       exceptions={exceptionsResult.data ?? []}
-      treatments={treatmentsResult.data ?? []}
+      treatments={(treatmentsResult.data ?? []).map(row => ({ ...row, interval_label: intervalLabel(displayInterval(row)) }))}
       treatmentCombos={treatmentCombos}
       depilationZones={zonesResult.data ?? []}
       treatmentComboExtras={comboExtrasResult.data ?? []}

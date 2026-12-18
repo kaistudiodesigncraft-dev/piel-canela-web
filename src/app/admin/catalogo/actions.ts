@@ -11,6 +11,7 @@ import {
   splitAdminLines,
 } from "@/lib/admin/catalog";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
 import {
   isTreatmentDeleteCodeConfigured,
   verifyTreatmentDeleteCode,
@@ -238,6 +239,19 @@ async function saveTreatmentImpl(
   const isActive = submitIntent === "publish";
   const isNew = formData.get("isNew") === "true";
   const id = parsed.data.treatmentId;
+  const intervals = await loadIntervalSettings(supabase, isNew ? null : id);
+  const input = formData.get("assignedMinutes");
+  const assignment = input === "original" ? null : Number(input);
+  if (intervals === null || (intervals?.enabled
+    ? intervals.version !== formData.get("intervalVersion")
+    : input !== null || formData.has("intervalVersion"))) {
+    return treatmentFailure("stale", {startIntervalMinutes:["Recargá la ficha para verificar los intervalos vigentes."]});
+  }
+  if (intervals?.enabled && (assignment === null
+    ? isNew || (intervals.override !== null && formData.get("restoreInterval") !== "on")
+    : !intervals.allowed.includes(assignment))) {
+    return treatmentFailure("invalid", {startIntervalMinutes:["Revisá la frecuencia o confirmá que querés volver al intervalo original."]});
+  }
   if (!isNew && parsed.data.displayOrder <= 0) {
     return treatmentFailure("invalid", {
       displayOrder: ["Usá un número mayor que cero para ordenar un tratamiento existente."],
@@ -326,6 +340,7 @@ async function saveTreatmentImpl(
     }
     if (!existing) return treatmentFailure("missing");
     const affectsAgenda = existing.duration_minutes !== parsed.data.durationMinutes
+      || (intervals?.enabled && assignment !== intervals.override)
       || existing.buffer_minutes !== parsed.data.bufferMinutes
       || existing.start_interval_minutes !== parsed.data.startIntervalMinutes
       || existing.service_frequency !== parsed.data.serviceFrequency
@@ -407,13 +422,21 @@ async function saveTreatmentImpl(
     return treatmentFailure("invalid", { name: ["El nombre debe contener letras o números para crear la URL."] });
   }
 
-  const result = await supabase.rpc("save_admin_treatment", {
+  const params = {
     requested_treatment_id: id,
     requested_values: payload,
     requested_professional_ids: selectedProfessionalIds,
     requested_is_new: isNew,
     expected_updated_at: String(formData.get("expectedUpdatedAt") ?? "") || null,
-  });
+  };
+  const result = intervals?.enabled
+    ? await supabase.rpc("save_treatment_with_interval", {
+        ...params, selected_minutes: assignment, expected_version: intervals.version,
+      })
+    : await supabase.rpc("save_admin_treatment", params);
+  if (result.error?.message === "interval_version_conflict") {
+    return treatmentFailure("stale", {startIntervalMinutes:["Los intervalos cambiaron. Recargá la ficha antes de guardar."]});
+  }
   if (result.error) return treatmentMutationFailure(result.error, { isNew, id, supabase });
 
   revalidatePath("/");

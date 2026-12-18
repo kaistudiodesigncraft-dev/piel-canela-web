@@ -95,6 +95,7 @@ interface TreatmentRow {
   duration_minutes: number;
   buffer_minutes: number;
   start_interval_minutes: number;
+  interval_label?: string;
   service_frequency: "weekly" | "monthly";
   monthly_weekday: number | null;
   monthly_occurrence_ordinals: number[];

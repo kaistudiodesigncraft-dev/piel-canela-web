@@ -11,6 +11,8 @@ import {
   reportCatalogQueryFailure,
 } from "@/lib/admin/catalog-observability";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
+import { intervalForDisplay, intervalLabel } from "@/lib/admin/interval-settings";
 
 export const metadata: Metadata = {
   title: "Catálogo administrativo",
@@ -21,7 +23,8 @@ export default async function AdminCatalogPage({ searchParams }: { searchParams:
   const { supabase, profile } = await requireAdmin();
   const now = new Date().toISOString();
   const correlationId = createCatalogCorrelationId();
-  const [categoriesResult, specialtiesResult, professionalsResult, treatmentsResult, assignmentsResult, combosResult, availabilityResult, bookingsResult] = await Promise.all([
+  const [intervalSettings, categoriesResult, specialtiesResult, professionalsResult, treatmentsResult, assignmentsResult, combosResult, availabilityResult, bookingsResult] = await Promise.all([
+    loadIntervalSettings(supabase),
     supabase.from("treatment_categories").select("id,name,slug,short_description,icon_name,display_order,is_active").order("display_order"),
     supabase.from("specialties").select("id,name,is_active").order("display_order"),
     supabase.from("professionals").select("id,specialty_id,full_name,public_name,is_active").order("display_order"),
@@ -81,8 +84,10 @@ export default async function AdminCatalogPage({ searchParams }: { searchParams:
   const treatmentsWithActiveCombo = new Set((combosResult.data ?? []).map((combo) => combo.treatment_id));
   const activeProfessionalIds = new Set((professionalsResult.data ?? []).filter((professional) => professional.is_active).map((professional) => professional.id));
   const specialtiesWithAvailability = new Set((availabilityResult.data ?? []).map((rule) => rule.specialty_id));
+  const displayInterval = intervalForDisplay(intervalSettings);
   const treatments = (treatmentsResult.data ?? []).map((item) => ({
     ...item,
+    interval_label: intervalLabel(displayInterval(item)),
     professional_ids: professionalsByTreatment.get(item.id) ?? (item.professional_id ? [item.professional_id] : []),
     has_active_combo: treatmentsWithActiveCombo.has(item.id),
     has_active_professional: (professionalsByTreatment.get(item.id) ?? []).some((professionalId) => activeProfessionalIds.has(professionalId)),

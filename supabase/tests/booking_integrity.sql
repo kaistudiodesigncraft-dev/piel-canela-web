@@ -97,7 +97,8 @@ end $$;
 update public.treatments
 set service_frequency='monthly',
     monthly_weekday=extract(dow from current_date+14)::smallint,
-    monthly_occurrence_ordinals=array[((((extract(day from current_date+14)::integer)-1)/7)+1)::smallint]
+    monthly_occurrence_ordinals=array[(case when extract(day from current_date+14)>28 then -1
+      else ((extract(day from current_date+14)::integer-1)/7)+1 end)::smallint]
 where id='50000000-0000-0000-0000-000000000001';
 do $$ begin
   if not exists(select 1 from public.get_available_slots_for_reschedule_v2(

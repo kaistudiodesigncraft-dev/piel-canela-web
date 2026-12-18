@@ -32,6 +32,7 @@ interface AvailabilityTreatment {
   duration_minutes: number;
   buffer_minutes: number;
   start_interval_minutes: number;
+  interval_label?: string;
   service_frequency: "weekly" | "monthly";
   monthly_weekday: number | null;
   monthly_occurrence_ordinals: number[];
@@ -270,7 +271,7 @@ export function WeeklyAvailabilityEditor({
                       <Link href={`/admin/catalogo/${treatment.id}`} aria-label={`Editar frecuencia de ${treatment.name}`}>Editar</Link>
                     </div>
                     <span>{treatment.duration_minutes} min + {treatment.buffer_minutes} min de preparación</span>
-                    <small>Inicios cada {treatment.start_interval_minutes} min</small>
+                    <small>{treatment.interval_label ?? `Inicios cada ${treatment.start_interval_minutes} min`}</small>
                     <small className={treatment.service_frequency === "monthly" ? "is-monthly" : ""}>Se ofrece: {monthlyScheduleLabel(treatment)}</small>
                   </li>
                 ))}

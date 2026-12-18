@@ -6,6 +6,7 @@ import { AdminRouteNav } from "@/components/admin/AdminRouteNav";
 import { TreatmentEditor } from "@/components/admin/TreatmentEditor";
 import { loadTreatmentEditorTaxonomies, loadTreatmentForEditor } from "@/lib/admin/treatment-editor-data";
 import { requireAdmin } from "@/lib/admin/require-admin";
+import { loadIntervalSettings } from "@/lib/admin/load-interval-settings";
 
 export const metadata: Metadata = {
   title: "Editar tratamiento",
@@ -31,9 +32,10 @@ export default async function EditTreatmentPage({
 }) {
   const { id } = await params;
   const { supabase, profile } = await requireAdmin();
-  const [data, treatment] = await Promise.all([
+  const [data, treatment, intervals] = await Promise.all([
     loadTreatmentEditorTaxonomies(supabase),
     loadTreatmentForEditor(supabase, id),
+    loadIntervalSettings(supabase, id),
   ]);
   if (!treatment) notFound();
   const feedback = await searchParams;
@@ -60,7 +62,7 @@ export default async function EditTreatmentPage({
           {feedback.incident ? <small>Código de soporte: {feedback.incident}</small> : null}
         </p>
       ) : null}
-      <TreatmentEditor treatmentId={id} isNew={false} treatment={treatment} {...data} />
+      <TreatmentEditor treatmentId={id} isNew={false} treatment={treatment} intervals={intervals} {...data} />
     </div>
   );
 }

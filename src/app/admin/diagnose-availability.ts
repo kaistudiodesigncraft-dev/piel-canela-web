@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/admin/require-admin";
 import { explainDay, type Span } from "@/lib/admin/availability-diagnosis";
 import { buildBookingDates } from "@/lib/booking";
+import { isStartInterval } from "@/lib/start-interval";
 
 const request = z.object({
   treatmentId: z.string().uuid(),
@@ -35,17 +36,23 @@ export async function diagnoseAvailability(input: unknown): Promise<string[]> {
   ];
 
   // Never call the public slots RPC: it also expires pending bookings.
-  const [treatment, settings, offered, links] = await Promise.all([
+  const [treatment, settings, offered, links, interval] = await Promise.all([
     db.from("treatments").select("id,name,specialty_id,professional_id,duration_minutes,buffer_minutes,start_interval_minutes,service_frequency,selection_mode,config_enabled,booking_config").eq("id",treatmentId).eq("is_active",true).maybeSingle(),
     db.from("business_settings").select("timezone,minimum_notice_minutes,maximum_advance_days,pending_expiry_minutes").eq("singleton",true).single(),
     db.rpc("is_treatment_offered_on_date",{requested_treatment_id:treatmentId,requested_date:date}),
     db.from("treatment_professionals").select("professional_id,is_active",{ count: "exact" }).eq("treatment_id",treatmentId),
+    db.rpc("get_admin_start_interval", { requested_treatment_id: treatmentId }),
   ]);
   const t = treatment.data;
   const cfg = settings.data;
   if (treatment.error || !cfg || settings.error || offered.error || !links.data || links.error || links.count !== links.data.length) return failure;
   if (!t) return ["El tratamiento ya no está activo. Actualizá el panel."];
   if (t.id !== treatmentId || !t.name?.trim()) return failure;
+  // A pre-Sprint 2 database has no interval RPC. Do not mask permission or data errors.
+  const missingRpc = interval.error?.code === "PGRST202"
+    && interval.error.message.includes("get_admin_start_interval");
+  const step = missingRpc ? t.start_interval_minutes : interval.data;
+  if ((interval.error && !missingRpc) || !isStartInterval(step)) return failure;
   const currentName = `Tratamiento: ${t.name.trim()}`;
   if (cfg.timezone !== "America/Argentina/Cordoba") return failure;
   const today = buildBookingDates(now,1)[0]!.value;
@@ -95,7 +102,7 @@ export async function diagnoseAvailability(input: unknown): Promise<string[]> {
   });
   return [currentName, ...explainDay({
     windows, blocks, staff, duration: variable ? minutes! : t.duration_minutes,
-    buffer: t.buffer_minutes, step: t.start_interval_minutes,
+    buffer: t.buffer_minutes, step,
     earliest: Math.ceil((now.getTime()-start)/60000)+cfg.minimum_notice_minutes,
   })];
 }

@@ -82,7 +82,7 @@ function ComboForm({ treatmentId, zones, extras, combo, zoneOrdersEnabled = fals
   </ComboEditorForm>;
 }
 
-export function DepilationComboAdmin({ treatmentId, treatmentName, treatmentBufferMinutes, startIntervalMinutes, featureEnabled, zones, extras, combos, feedback, zoneOrdersEnabled = false }: { treatmentId: string; treatmentName: string; treatmentBufferMinutes: number; startIntervalMinutes: number; featureEnabled: boolean; zones: ZoneRow[]; extras: ExtraRow[]; combos: ComboRow[]; feedback: Record<string, string | undefined>; zoneOrdersEnabled?: boolean }) {
+export function DepilationComboAdmin({ treatmentId, treatmentName, treatmentBufferMinutes, startIntervalMinutes, featureEnabled, zones, extras, combos, feedback, zoneOrdersEnabled = false }: { treatmentId: string; treatmentName: string; treatmentBufferMinutes: number; startIntervalMinutes: number | null; featureEnabled: boolean; zones: ZoneRow[]; extras: ExtraRow[]; combos: ComboRow[]; feedback: Record<string, string | undefined>; zoneOrdersEnabled?: boolean }) {
   const orderedZones = sortByNaturalName(zones);
   const orderedExtras = sortByNaturalName(extras);
   const orderedCombos = sortByNaturalName(combos);
@@ -94,7 +94,7 @@ export function DepilationComboAdmin({ treatmentId, treatmentName, treatmentBuff
     <p className="admin-field-note">{zoneOrdersEnabled ? "Las zonas activas pueden reservarse solas. Los combos conservan su precio propio y pueden ofrecer extras con una tarifa adicional distinta del precio individual de la zona. Las reservas históricas conservan sus valores." : "Las zonas se comparten entre combos. Su valor de referencia cambia el ahorro informado y los precios calculados por descuento. Los combos de precio fijo y los extras tienen su propio precio: actualizalos por separado. Las reservas y paquetes históricos se conservan."}</p>
     {extras.some((extra) => extra.is_active) && !combos.some((combo) => combo.is_active && combo.allow_public_extras && combo.extra_ids.some((id) => extras.some((extra) => extra.id === id && extra.is_active))) ? <p className="form-message" role="status">Tenés extras cargados, pero ningún combo publicado los ofrece todavía. Abrí un combo, activá “Permitir que el público sume extras con tarifa adicional”, seleccioná los que correspondan y guardá los cambios.</p> : null}
     <section className="live-admin__section depilation-feature-control">
-      <div><p className="eyebrow">Publicación controlada</p><h2>Combos de {treatmentName}</h2><p>Podés preparar zonas y combos sin mostrarlos. Cada turno suma {treatmentBufferMinutes} min de preparación y puede comenzar cada {startIntervalMinutes} min.</p></div>
+      <div><p className="eyebrow">Publicación controlada</p><h2>Combos de {treatmentName}</h2><p>Podés preparar zonas y combos sin mostrarlos. Cada turno suma {treatmentBufferMinutes} min de preparación. {startIntervalMinutes === null ? "Intervalo sin verificar." : `Puede comenzar cada ${startIntervalMinutes} min.`}</p></div>
       <form action={toggleDepilationFeature}><input type="hidden" name="treatmentId" value={treatmentId} /><input type="hidden" name="enabled" value={String(!featureEnabled)} /><AdminSubmitButton className={`button ${featureEnabled ? "button--quiet" : "button--primary"}`} pendingLabel="Aplicando…">{featureEnabled ? "Pausar selector público" : "Habilitar selector público"}</AdminSubmitButton></form>
     </section>
     <nav className="depilation-admin-tabs" aria-label="Configuración de depilación">

@@ -1,3 +1,5 @@
+import { availableStarts, isStartInterval } from "@/lib/start-interval";
+
 // Minutes from local midnight. Endpoints are exclusive, as in PostgreSQL [).
 export type Span = [number, number];
 export interface DaySchedule {
@@ -38,7 +40,7 @@ export function explainDay(day: DaySchedule) {
   const needed = duration + buffer;
   if (!windows.length) return ["La especialidad no tiene horario habitual ni apertura para ese día."];
   if (!staff.length) return ["No hay profesionales activos asignados y habilitados para esta especialidad."];
-  if (!(step > 0 && needed > 0)) return ["Revisá la duración y el intervalo de inicio del tratamiento."];
+  if (!isStartInterval(step) || !(needed > 0)) return ["Revisá la duración y el intervalo de inicio del tratamiento."];
   const lines = [
     `Necesitás ${needed} min seguidos: ${duration} de atención y ${buffer} de margen.`,
     `Horario de la especialidad: ${describe(windows)}.`,
@@ -53,14 +55,9 @@ export function explainDay(day: DaySchedule) {
       continue;
     }
     const free = subtract(overlap, [...blocks,...person.blocks,...person.busy,[0,Math.max(0,earliest)]]);
-    const starts = new Set<number>();
-    for (const [a,b] of windows) {
-      for (let t=a; t+needed<=b; t+=step) {
-        if (free.some(([x,y]) => x<=t && t+needed<=y)) starts.add(t);
-      }
-    }
+    const starts = availableStarts(windows, free, needed, step);
     const longest = Math.max(0,...free.map(([x,y]) => y-x));
-    const reason = starts.size ? `Inicios posibles: ${[...starts].sort((a,b)=>a-b).map(clock).join(", ")}.`
+    const reason = starts.length ? `Inicios posibles: ${starts.map(clock).join(", ")}.`
       : !longest ? "No queda tiempo libre dentro del horario habilitado."
       : longest < needed ? `El mayor hueco es de ${longest} min. Faltan ${needed-longest} min seguidos.`
       : `No coincide con los inicios cada ${step} min desde la apertura.`;
