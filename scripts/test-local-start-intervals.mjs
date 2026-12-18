@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 const root = new URL("../", import.meta.url);
 const read = path => readFileSync(new URL(path, root), "utf8").replace(/^\uFEFF/, "");
 const sprint = "docs/frecuencia-inicio/sprint-1/";
-const pending = "docs/frecuencia-inicio/ensayo/supabase/migrations/";
+const pending = "supabase/migrations/";
 const proposal = read(pending + "20261217214725_configurable_start_intervals.sql");
 assert.equal(proposal, read(sprint + "propuesta.sql"));
 const engine = read(pending + "20261217214730_effective_start_interval_engine.sql");
@@ -56,7 +56,8 @@ const revert = read(sprint + "rollback.sql");
 const schema = read(sprint + "comprobar-esquema.sql");
 const control = read(sprint + "control.sql").replaceAll("now()", "'baseline'::text");
 const migrations = readdirSync(fileURLToPath(new URL("supabase/migrations/", root)))
-  .filter(x => /^\d+_.*\.sql$/.test(x)).sort();
+  // Replay the pre-interval baseline; the three release scripts run explicitly below.
+  .filter(x => /^\d+_.*\.sql$/.test(x) && x < "20261217214725_").sort();
 const setup = `
 set client_min_messages = warning;
 create role anon;
